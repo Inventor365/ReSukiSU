@@ -1128,6 +1128,7 @@ static int ksu_security_context_to_sid(struct policydb *orig_policydb, struct si
     struct policydb *policydb, *orig_policydb;
     struct sidtab *sidtab, *orig_sidtab;
 #endif
+    char scontext2_onstack[128] __aligned(sizeof(long));
     char *scontext2;
     struct context context, orig_context;
     int rc = 0, orig_rc = -EINVAL;
@@ -1139,10 +1140,15 @@ static int ksu_security_context_to_sid(struct policydb *orig_policydb, struct si
         return -EINVAL;
 
     /* Copy the string to allow changes and ensure a NUL terminator */
-    scontext2 = kmemdup_nul(scontext, scontext_len, gfp_flags);
-    if (!scontext2)
-        return -ENOMEM;
-
+    if (scontext_len < sizeof(scontext2_onstack)) {
+        scontext2 = scontext2_onstack;
+        memcpy(scontext2, scontext, scontext_len);
+        scontext2[scontext_len] = '\0';
+    } else {
+        scontext2 = kmemdup_nul(scontext, scontext_len, gfp_flags);
+        if (!scontext2)
+            return -ENOMEM;
+    }
     // removed: if (!selinux_initialized())
     *sid = SECSID_NULL;
     if (orig_sid_p)
@@ -1217,7 +1223,8 @@ out_unlock:
 #endif
     if (orig_rc_p)
         *orig_rc_p = orig_rc;
-    kfree(scontext2);
+    if (scontext2 != scontext2_onstack)
+        kfree(scontext2);
     return rc;
 }
 
@@ -1324,6 +1331,7 @@ static int security_context_to_sid_live(const char *scontext, u32 scontext_len, 
     struct policydb *backup_pol, *live_pol;
     struct sidtab *backup_sidtabp, *live_sidtab;
     struct context context;
+    char scontext2_onstack[128] __aligned(sizeof(long));
     char *scontext2;
     u32 backup_sid, policy_generation;
     int rc;
@@ -1333,10 +1341,15 @@ static int security_context_to_sid_live(const char *scontext, u32 scontext_len, 
         return -EINVAL;
 
     /* Copy the string to allow changes and ensure a NUL terminator */
-    scontext2 = kmemdup_nul(scontext, scontext_len, GFP_KERNEL);
-    if (!scontext2)
-        return -ENOMEM;
-
+    if (scontext_len < sizeof(scontext2_onstack)) {
+        scontext2 = scontext2_onstack;
+        memcpy(scontext2, scontext, scontext_len);
+        scontext2[scontext_len] = '\0';
+    } else {
+        scontext2 = kmemdup_nul(scontext, scontext_len, GFP_KERNEL);
+        if (!scontext2)
+            return -ENOMEM;
+    }
     *sid = SECSID_NULL;
 retry:
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0) || defined(KSU_COMPAT_HAS_SELINUX_POLICY_STRUCT)
@@ -1399,7 +1412,8 @@ out_unlock:
 #else
     ksu_unlock_sepolicy_legacy();
 #endif
-    kfree(scontext2);
+    if (scontext2 != scontext2_onstack)
+        kfree(scontext2);
     return rc;
 }
 
